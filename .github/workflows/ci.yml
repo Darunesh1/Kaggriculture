@@ -44,7 +44,7 @@ jobs:
       # Catches the agent that only imports because the repo root happened to be
       # on sys.path. It will not be on Kaggle.
       - name: Package and verify in isolation
-        run: python tools/package.py --allow-dirty
+        run: python tools/package.py   # checkout is clean, so the stamp gets a real SHA
 
       - name: Smoke arena vs baselines
         run: |
