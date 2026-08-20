@@ -30,8 +30,15 @@ EXCLUDE_NAMES = {"__pycache__", ".pytest_cache", ".ruff_cache"}
 STAMP_PATH = os.path.join(ROOT, "agent", "_build_info.py")
 
 
-def git(*args):
-    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+def git(*args, default=None):
+    """Run a git command; return `default` instead of raising when it fails."""
+    try:
+        return subprocess.check_output(["git", *args], cwd=ROOT, text=True,
+                                       stderr=subprocess.DEVNULL).strip()
+    except subprocess.CalledProcessError:
+        if default is None:
+            raise
+        return default
 
 
 def tree_is_dirty():
@@ -123,7 +130,10 @@ def main():
     sha = git("rev-parse", "HEAD")
     if dirty:
         sha += "-dirty"
-    tag = args.tag or (git("describe", "--tags", "--exact-match") if not dirty else "dev")
+    # A clean, untagged commit is the normal case for a CI or local build --
+    # only a real submission carries a tag.
+    tag = args.tag or ("dev" if dirty else git("describe", "--tags", "--exact-match",
+                                               default="untagged"))
 
     built = write_stamp(sha, tag)
     try:
