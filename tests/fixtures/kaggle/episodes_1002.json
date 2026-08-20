@@ -1,0 +1,4 @@
+[
+  {"id": "9101", "createTime": "2026-08-22T11:00:00Z", "endTime": "2026-08-22T11:05:00Z",
+   "agents": [{"submissionId": 1002, "reward": 12000, "teamName": "us"}, {"submissionId": 2001, "reward": 7000, "teamName": "rival"}]}
+]

@@ -1,0 +1,5 @@
+[
+  {"ref": "1001", "date": "2026-08-21T10:00:00Z", "description": "sub/2026-08-21-a | baseline carrot loop", "status": "COMPLETE", "publicScore": "600.1"},
+  {"ref": "1002", "date": "2026-08-22T10:00:00Z", "description": "sub/2026-08-22-a | hired hands", "status": "COMPLETE", "publicScore": "640.5"},
+  {"ref": "1003", "date": "2026-08-23T10:00:00Z", "description": "sub/2026-08-23-a | animals", "status": "ERROR", "publicScore": ""}
+]

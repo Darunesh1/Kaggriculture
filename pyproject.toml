@@ -1,0 +1,32 @@
+[project]
+name = "kaggriculture"
+version = "0.1.0"
+description = "Agent and competition workflow for the Kaggle Kaggriculture simulation competition"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "kaggle-environments==1.32.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "kaggle>=1.6",
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+# Frozen baselines are immutable snapshots -- reformatting them would change
+# what past arena results were measured against.
+exclude = ["baselines"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+# Mirrors the environment's constant tables verbatim; alignment beats wrapping.
+"agent/config.py" = ["E501"]

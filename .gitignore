@@ -216,3 +216,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Kaggriculture competition workflow ---
+.venv/
+replays/
+logs/
+submission/
+*.tar.gz
+kaggle.json
+access_token
+.kaggle/
+env_reference/
+agent/_build_info.py

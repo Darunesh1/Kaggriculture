@@ -1,0 +1,88 @@
+name: track
+
+# Episodes keep playing for weeks after a submission is made, so the record has
+# to be pulled on a schedule rather than at submit time.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: track
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # tags are how submissions resolve to commits
+
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.11
+      - run: uv pip install --system -e ".[dev]"
+
+      - name: Sync from Kaggle
+        id: sync
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KAGGLE_TEAM: ${{ vars.KAGGLE_TEAM }}
+        run: |
+          set +e
+          python tools/sync_tracking.py --fail-on-error 2>errors.txt | tee sync.txt
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat errors.txt >&2 || true
+
+      - name: Commit tracking updates
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tracking/
+          if git diff --cached --quiet; then
+            echo "no tracking changes"
+          else
+            git commit -m "chore(tracking): sync from Kaggle [skip ci]"
+            git push
+          fi
+
+      # An errored submission is a wasted slot out of five per day and, worse,
+      # one of the two active slots. Surface it instead of letting it sit.
+      - name: Open an issue for errored submissions
+        if: steps.sync.outputs.code == '2'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const errors = fs.readFileSync('errors.txt', 'utf8').trim();
+            const title = 'Submission in ERROR state';
+            const existing = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo,
+              state: 'open', labels: 'submission-error',
+            });
+            const body = [
+              'The scheduled sync found a submission in an ERROR state:',
+              '', '```', errors, '```', '',
+              'Download the agent log with:',
+              '```',
+              'kaggle competitions submissions kaggriculture',
+              'kaggle competitions episodes <SUBMISSION_ID>',
+              'kaggle competitions logs <EPISODE_ID> 0',
+              '```',
+            ].join('\n');
+            if (existing.data.length) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo,
+                issue_number: existing.data[0].number, body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner, repo: context.repo.repo,
+                title, body, labels: ['submission-error'],
+              });
+            }

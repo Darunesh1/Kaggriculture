@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # tags must be present for the build stamp
+
+      - uses: astral-sh/setup-uv@v5
+      - name: Set up Python 3.11
+        run: uv python install 3.11
+
+      - name: Install
+        run: uv pip install --system -e ".[dev]"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Tests
+        run: pytest -q
+
+      # The Kaggle-side Validation Episode plays a submission against a copy of
+      # itself. Reproducing it here is the cheapest way to avoid burning one of
+      # five daily submissions on a crash.
+      - name: Validation episode (self vs self, full season)
+        run: python tools/run_match.py --self --steps 720 --seed 42 --require-clean
+
+      - name: Episode vs starter
+        run: python tools/run_match.py --opponent starter --steps 720 --seed 7 --require-clean
+
+      # Catches the agent that only imports because the repo root happened to be
+      # on sys.path. It will not be on Kaggle.
+      - name: Package and verify in isolation
+        run: python tools/package.py --allow-dirty
+
+      - name: Smoke arena vs baselines
+        run: |
+          shopt -s nullglob
+          opponents=(starter)
+          for b in baselines/*/main.py; do opponents+=("$b"); done
+          python tools/arena.py --games 8 --opponents "${opponents[@]}" --markdown
