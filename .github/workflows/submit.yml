@@ -1,0 +1,72 @@
+name: submit
+
+# Manual only, on purpose. Automatic submission on tag push would burn the
+# 5/day quota and can retire a good agent, since only the newest 2 stay active.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Git tag to submit (e.g. sub/2026-08-21-a)
+        required: true
+      message:
+        description: One-line description of the change
+        required: true
+      confirm:
+        description: Type SUBMIT to confirm
+        required: true
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check confirmation
+        if: github.event.inputs.confirm != 'SUBMIT'
+        run: |
+          echo "Refusing: confirm input was not SUBMIT" >&2
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag }}
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.11
+      - run: uv pip install --system -e ".[dev]"
+
+      - name: Show remaining daily quota
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          echo "Submissions already made (newest first):"
+          kaggle competitions submissions kaggriculture --page-size 10 || true
+
+      - name: Build and verify
+        run: python tools/package.py --tag "${{ github.event.inputs.tag }}"
+
+      # The tag is the join key between Kaggle and this repo -- sync_tracking.py
+      # parses it back out of this description.
+      - name: Submit
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          kaggle competitions submit kaggriculture \
+            -f submission/submission.tar.gz \
+            -m "${{ github.event.inputs.tag }} | ${{ github.event.inputs.message }}"
+
+      - name: Record
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KAGGLE_TEAM: ${{ vars.KAGGLE_TEAM }}
+        run: |
+          sleep 30
+          python tools/sync_tracking.py || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout main
+          git add tracking/
+          git diff --cached --quiet || {
+            git commit -m "chore(tracking): record ${{ github.event.inputs.tag }} [skip ci]"
+            git push
+          }

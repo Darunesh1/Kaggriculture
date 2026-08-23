@@ -1,0 +1,84 @@
+name: arena
+
+# The merge gate for strategy changes: does this actually beat what we already
+# have? Run it before merging anything that touches agent/.
+on:
+  workflow_dispatch:
+    inputs:
+      games:
+        description: Episodes per opponent (split across both seats)
+        default: "60"
+      opponents:
+        description: Space-separated opponents (built-in names or paths)
+        default: "starter"
+  pull_request:
+    types: [labeled]
+
+jobs:
+  arena:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.label.name == 'needs-arena'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.11
+      - run: uv pip install --system -e ".[dev]"
+
+      - name: Run shard
+        id: run
+        run: |
+          GAMES="${{ github.event.inputs.games || '60' }}"
+          OPPS="${{ github.event.inputs.opponents || 'starter' }}"
+          shopt -s nullglob
+          for b in baselines/*/main.py; do OPPS="$OPPS $b"; done
+          PER_SHARD=$(( (GAMES + 3) / 4 ))
+          # Distinct seed block per shard so shards do not replay each other.
+          python tools/arena.py \
+            --games "$PER_SHARD" \
+            --opponents $OPPS \
+            --seed0 $(( 1000 + ${{ matrix.shard }} * 1000 )) \
+            --markdown --json-out "arena-${{ matrix.shard }}.json" \
+            | tee shard.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arena-${{ matrix.shard }}
+          path: |
+            arena-${{ matrix.shard }}.json
+            shard.md
+
+  summarise:
+    needs: arena
+    if: always() && needs.arena.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: shards
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.11
+      - name: Merge shards
+        run: python tools/merge_arena.py shards --out summary.md
+      - name: Comment on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('summary.md', 'utf8');
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body,
+            });
